@@ -14,7 +14,7 @@ It shares config, sessions, plugins and the background service with `opencode`.
 
 | Feature | How to use |
 | --- | --- |
-| Attach folder or image | `/attach`, `ctrl+x v` (`prompt.attach`), or command palette - "Attach folder or image from disk". Opens on the session folder: Enter attaches the highlighted folder (sent as a `file:` directory attachment, the AI gets the listing block and reads files inside), Enter on an image attaches it. Right arrow opens a folder, `..` goes up, `ctrl+a` attaches the folder on screen, typing a path offers "Attach folder" / "Open folder" rows. PNG, JPG, GIF, WebP, AVIF, SVG images. |
+| Attach from file explorer | `/attach` or `ctrl+x v` (`prompt.attach`) opens the native Windows Explorer "Select Folder" dialog (modern IFileOpenDialog via PowerShell + inline C#) starting at the session folder; picking a folder attaches it as `[Folder N]` (`file:` directory attachment). `/attach-file` opens the Explorer file dialog for images/PDFs (same chips as before). Cancel leaves the prompt alone; if the dialog cannot start it falls back to the in-terminal picker. Non-Windows or `OPENBUDDY_TUI_PICKER=1` / tests use the in-terminal picker (Enter attaches folder/image, Right opens folder, Ctrl+A attaches the folder on screen, typed paths offered as Attach/Open rows). |
 | Clipboard image paste on Windows | `Ctrl+V` in the prompt. If the host clipboard read misses the bitmap, the TUI asks Windows directly (`GetImage` → PNG) and attaches it. |
 | OpenChamber extensions hub | `/extensions` or `ctrl+x k` (`extensions.list`). Lists every extension OpenChamber has installed (`~/.config/openchamber/extensions.json`) with version, service status (live guest-service pids), contributed commands and whether its bundled OpenCode plugin is loaded in the current server. Enter shows details. |
 | Plugin manager shortcut | `ctrl+x j` (`plugins.list`) now opens the OpenCode plugin manager (TUI + server plugins, toggle, update, errors). |
@@ -52,6 +52,8 @@ Registry plugins (`opencode.json` `plugins`, `cli.json` `plugins`, `.opencode/pl
 | Path | Change |
 | --- | --- |
 | `packages/tui/src/component/dialog-image-picker.tsx` | New image picker dialog (`listImageEntries`, `expandPickerPath` helpers) |
+| `packages/tui/src/util/native-dialog.ts` | Explorer folder picker (COM IFileOpenDialog + FOS_PICKFOLDERS) and file picker (OpenFileDialog), parse/cancel handling, `useNativePicker` gate |
+| `packages/tui/test/native-dialog.test.ts` | Result parsing, gating and a PowerShell compile self-test of both dialog scripts |
 | `packages/tui/src/util/clipboard-image.ts` | New Windows clipboard bitmap reader |
 | `packages/tui/src/component/dialog-extensions.tsx` | New OpenChamber extensions dialog + `loadInstalledExtensions` |
 | `packages/tui/src/feature-plugins/system/extensions.tsx` | New builtin plugin registering `extensions.list` |

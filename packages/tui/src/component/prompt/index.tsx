@@ -78,6 +78,7 @@ import {
   readKeptAttachments,
   videoFilePath,
   resolvePastedAttachments,
+  readLocalAttachment,
 } from "./local-attachment"
 import { useMedia } from "../../context/media"
 import { mediaKind, mediaMime, type MediaItem } from "../media/model"
@@ -96,7 +97,8 @@ import {
   promptAttachmentLabel,
 } from "../../prompt/attachment"
 import { DialogImagePreview } from "../dialog-image-preview"
-import { DialogImagePicker } from "../dialog-image-picker"
+import { DialogImagePicker, type PickedFolder, type PickedImage } from "../dialog-image-picker"
+import { pickNativePath, useNativePicker } from "../../util/native-dialog"
 import { useDirectoryRecents } from "../../prompt/directory-recents"
 import { directoryRecentValue } from "../../prompt/directory-completion"
 import { useWorkingDirectoryActions } from "../../ui/working-directory-actions"
@@ -509,6 +511,70 @@ export function Prompt(props: PromptProps) {
     ),
   )
 
+  function attachPickedImage(image: PickedImage) {
+    if (image.attachment.type === "text") {
+      pasteText(image.attachment.content, `[SVG: ${image.name}]`)
+    } else {
+      pasteAttachment({
+        filename: image.name,
+        uri: `data:${image.attachment.mime};base64,${Buffer.from(image.attachment.content).toString("base64")}`,
+        path: image.path,
+      })
+    }
+    input.focus()
+  }
+
+  function attachPickedFolder(folder: PickedFolder) {
+    // The server reads a `file:` directory URI into an "Attached directory" block with its listing.
+    // No local path is kept so drafts and history re-read the folder from the server instead of bytes.
+    pasteAttachment({ filename: folder.name, uri: pathToFileURL(folder.path).href })
+    input.focus()
+  }
+
+  function openPickerPanel() {
+    dialog.replace(() => (
+      <DialogImagePicker
+        start={currentLocation.current?.directory ?? data.location.default().directory ?? paths.cwd}
+        home={paths.home}
+        onPick={attachPickedImage}
+        onPickFolder={attachPickedFolder}
+      />
+    ))
+  }
+
+  // Native Explorer dialog first on Windows; the letter picker stays for non-Windows and if the dialog cannot start.
+  async function openAttach(kind: "folder" | "file") {
+    if (!useNativePicker()) return openPickerPanel()
+    const start = currentLocation.current?.directory ?? data.location.default().directory ?? paths.cwd
+    const chosen = await pickNativePath(kind, {
+      start,
+      title: kind === "folder" ? "Attach a folder to the chat" : "Attach an image or PDF to the chat",
+    }).catch((error) => {
+      toast.show({ title: "File explorer unavailable", message: errorMessage(error), variant: "error" })
+      return null
+    })
+    if (chosen === null) return openPickerPanel()
+    if (!chosen) return
+    if (kind === "folder") {
+      attachPickedFolder({ path: chosen, name: path.basename(chosen) || chosen })
+      return
+    }
+    try {
+      const attachment = await readLocalAttachment(chosen)
+      if (!attachment) {
+        toast.show({
+          title: "Cannot attach image",
+          message: `${path.basename(chosen)} is unsupported or over 20 MB`,
+          variant: "error",
+        })
+        return
+      }
+      attachPickedImage({ path: chosen, name: path.basename(chosen), attachment })
+    } catch (error) {
+      toast.show({ title: "Cannot attach image", message: errorMessage(error), variant: "error" })
+    }
+  }
+
   const promptCommands = createMemo(() =>
     [
       {
@@ -596,39 +662,18 @@ export function Prompt(props: PromptProps) {
         },
       },
       {
-        title: "Attach folder or image from disk",
+        title: "Attach folder (file explorer)",
         name: "prompt.attach",
         category: "Prompt",
         slash: { name: "attach" },
-        run: () => {
-          dialog.replace(() => (
-            <DialogImagePicker
-              start={currentLocation.current?.directory ?? data.location.default().directory ?? paths.cwd}
-              home={paths.home}
-              onPick={(image) => {
-                if (image.attachment.type === "text") {
-                  pasteText(image.attachment.content, `[SVG: ${image.name}]`)
-                } else {
-                  pasteAttachment({
-                    filename: image.name,
-                    uri: `data:${image.attachment.mime};base64,${Buffer.from(image.attachment.content).toString("base64")}`,
-                    path: image.path,
-                  })
-                }
-                input.focus()
-              }}
-              onPickFolder={(folder) => {
-                // The server reads a `file:` directory URI into an "Attached directory" block with its listing.
-                // No local path is kept so drafts and history re-read the folder from the server instead of bytes.
-                pasteAttachment({
-                  filename: folder.name,
-                  uri: pathToFileURL(folder.path).href,
-                })
-                input.focus()
-              }}
-            />
-          ))
-        },
+        run: () => void openAttach("folder"),
+      },
+      {
+        title: "Attach image or PDF (file explorer)",
+        name: "prompt.attach-file",
+        category: "Prompt",
+        slash: { name: "attach-file" },
+        run: () => void openAttach("file"),
       },
       {
         title: richMedia() ? "View media attachments" : "View image attachments",

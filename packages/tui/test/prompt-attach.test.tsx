@@ -54,7 +54,7 @@ test("/attach picks an image by path and sends it with the prompt", async () => 
     await setup.waitForFrame((frame) => frame.includes("Attach Model"))
 
     await setup.mockInput.typeText("/attach")
-    await setup.waitForFrame((frame) => frame.includes("Attach folder or image from disk"))
+    await setup.waitForFrame((frame) => frame.includes("Attach folder (file explorer)"))
     setup.mockInput.pressEnter()
 
     await setup.waitForFrame(
@@ -137,7 +137,7 @@ test("/attach attaches a folder as a file: directory attachment", async () => {
     await setup.waitForFrame((frame) => frame.includes("Folder Model"))
 
     await setup.mockInput.typeText("/attach")
-    await setup.waitForFrame((frame) => frame.includes("Attach folder or image from disk"))
+    await setup.waitForFrame((frame) => frame.includes("Attach folder (file explorer)"))
     setup.mockInput.pressEnter()
     await setup.waitForFrame(
       (frame) => frame.includes("Attach to chat") && setup.renderer.currentFocusedRenderable instanceof InputRenderable,
