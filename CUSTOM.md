@@ -1,0 +1,84 @@
+﻿# opencode-custom
+
+Fork of opencode v2.6.7 (dev branch 2026-12-27) with image upload and extension support added to the terminal UI.
+
+Run it with `OpenBuddy` (shim at `%APPDATA%\npm\OpenBuddy.cmd`, works from cmd and PowerShell), or the built binary directly:
+
+```
+C:\Users\bbear_admin\source\repos\opencode-custom\packages\cli\dist\cli-windows-x64\bin\opencode.exe
+```
+
+It shares config, sessions, plugins and the background service with `opencode`.
+
+## What was added
+
+| Feature | How to use |
+| --- | --- |
+| Attach image from disk | `/attach`, `ctrl+x v` (`prompt.attach`), or command palette → "Attach image from disk". Browse folders, filter by name, or type/paste a path (`~`, absolute, relative, quoted paths all work). PNG, JPG, GIF, WebP, AVIF, SVG. |
+| Clipboard image paste on Windows | `Ctrl+V` in the prompt. If the host clipboard read misses the bitmap, the TUI asks Windows directly (`GetImage` → PNG) and attaches it. |
+| OpenChamber extensions hub | `/extensions` or `ctrl+x k` (`extensions.list`). Lists every extension OpenChamber has installed (`~/.config/openchamber/extensions.json`) with version, service status (live guest-service pids), contributed commands and whether its bundled OpenCode plugin is loaded in the current server. Enter shows details. |
+| Plugin manager shortcut | `ctrl+x j` (`plugins.list`) now opens the OpenCode plugin manager (TUI + server plugins, toggle, update, errors). |
+| OpenBuddy branding | The home wordmark is redrawn as `openbuddy` in the same half-block font (`src/logo.ts`), terminal title is `OpenBuddy` / `OB \| <session>`, crash screen, exit epilogue (`OpenBuddy -s <id>`) and desktop notifications say OpenBuddy. Provider names (OpenCode Console, OpenCode Go) and config paths keep the upstream names. |
+| Session folders | `/sessions` (`ctrl+x l`) → highlight a session → `alt+m` ("folder"). Pick a folder, or `ctrl+e` for a new one. Folders show as groups at the top of the session list; `ctrl+r` renames the highlighted folder, `ctrl+d` deletes it (sessions return to their date groups), "Remove from folder" unfiles the session. Stored in the TUI's own storage (`~/.local/state/opencode/<channel>/tui/session-folders.json`, keyed by session id) — nothing is written to the server. Foldered sessions stay listed even when the list's directory filter or page would hide them. |
+
+Registry plugins (`opencode.json` `plugins`, `cli.json` `plugins`, `.opencode/plugins/` discovery) load the same way as upstream, in both the TUI and its own server.
+
+
+## Keybindings added
+
+| Command id | Default | Action |
+| --- | --- | --- |
+| `prompt.attach` | `<leader>v` | Attach an image from disk |
+| `extensions.list` | `<leader>k` | OpenChamber extensions dialog |
+| `plugins.list` | `<leader>j` | OpenCode plugin manager dialog (was unbound) |
+| `session.folder` | `alt+m` (in the sessions list) | Move the highlighted session to a folder |
+
+`<leader>` is `ctrl+x`. Override in `cli.json` `keybinds` as usual.
+
+## Files touched
+
+| Path | Change |
+| --- | --- |
+| `packages/tui/src/component/dialog-image-picker.tsx` | New image picker dialog (`listImageEntries`, `expandPickerPath` helpers) |
+| `packages/tui/src/util/clipboard-image.ts` | New Windows clipboard bitmap reader |
+| `packages/tui/src/component/dialog-extensions.tsx` | New OpenChamber extensions dialog + `loadInstalledExtensions` |
+| `packages/tui/src/feature-plugins/system/extensions.tsx` | New builtin plugin registering `extensions.list` |
+| `packages/tui/src/plugin/builtins.ts` | Registers the extensions plugin |
+| `packages/tui/src/component/prompt/index.tsx` | `prompt.attach` command + slash `/attach`, Windows clipboard fallback in `prompt.paste`, image preview row |
+| `packages/tui/src/config/keybind.ts` | Defaults for `prompt.attach`, `extensions.list`, `plugins.list` |
+| `packages/tui/test/prompt-attach.test.tsx` | Tests for picker helpers, `/attach` end-to-end, `/extensions`, extension loader |
+| `packages/tui/src/session-folders.ts` | New: folder store + pure `moveSession` / `folderFor` helpers |
+| `packages/tui/src/component/dialog-session-folder.tsx` | New: "Move to folder" picker (new / rename / delete / remove) |
+| `packages/tui/src/component/dialog-session-list.tsx` | Folder groups at top, folder sessions synced by id, `alt+m` "folder" action |
+| `packages/tui/src/config/keybind.ts` | `session.folder` default `alt+m` |
+| `packages/tui/test/session-folders.test.tsx` | Tests for helper logic and the new-folder flow end-to-end (incl. storage file) |
+
+## Build
+
+Needs Bun 1.4.4 (`~/.bun/bin/bun.exe`, downloaded to match `packageManager`).
+
+```powershell
+$env:PATH = "$env:USERPROFILE\.bun\bin;$env:PATH"
+$env:OPENCODE_CHANNEL = "latest"
+$env:OPENCODE_VERSION = "2.6.7"
+cd C:\Users\bbear_admin\source\repos\opencode-custom
+bun install
+bun run --cwd packages/cli script/build.ts --single --skip-install --skip-web-ui
+```
+
+Output: `packages/cli/dist/cli-windows-x64/bin/opencode.exe` (~275 MB).
+
+## Test
+
+```powershell
+cd packages\tui
+bun test test/prompt-attach.test.tsx
+bun run typecheck
+```
+
+## Known limits
+
+- The picker reads the local disk directly, so it only attaches when the TUI talks to a local server (`terminalEnvironment.localServer`); on a remote server use `@` file mentions instead.
+- The Windows clipboard fallback spawns one PowerShell process (~1 s) and only runs when the normal clipboard read returns nothing. Clipboard image goes in as PNG.
+- `packages/tui/test/fixture/fixture.ts` symlinks fail with EPERM on this machine (no Developer Mode), so file-plugin tests (`plugin-keymap.test.tsx`) fail here for environmental reasons.
+- Upstream dev branch moves daily; rebasing this fork means re-applying the table above.
