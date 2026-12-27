@@ -11,8 +11,9 @@ import { readLocalAttachment, type LocalAttachment } from "./prompt/local-attach
 const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg"])
 
 export type PickedImage = { path: string; name: string; attachment: LocalAttachment }
+export type PickedFolder = { path: string; name: string }
 
-type Entry = { kind: "dir" | "image"; path: string; name: string }
+type Row = { kind: "nav" | "folder" | "image"; path: string; name: string }
 
 function isImageFile(file: string) {
   return IMAGE_EXTENSIONS.has(path.extname(file).toLowerCase())
@@ -27,21 +28,21 @@ function statSafe(target: string) {
 }
 
 // Folders first, then image files, both sorted by name. An unreadable folder lists as empty.
-export function listImageEntries(dir: string): Entry[] {
+export function listImageEntries(dir: string): Row[] {
   let entries
   try {
     entries = readdirSync(dir, { withFileTypes: true })
   } catch {
     return []
   }
-  const dirs: Entry[] = []
-  const images: Entry[] = []
+  const dirs: Row[] = []
+  const images: Row[] = []
   for (const entry of entries) {
     const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) dirs.push({ kind: "dir", path: full, name: entry.name })
+    if (entry.isDirectory()) dirs.push({ kind: "folder", path: full, name: entry.name })
     else if (entry.isFile() && isImageFile(entry.name)) images.push({ kind: "image", path: full, name: entry.name })
   }
-  const byName = (a: Entry, b: Entry) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+  const byName = (a: Row, b: Row) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
   return [...dirs.sort(byName), ...images.sort(byName)]
 }
 
@@ -62,38 +63,65 @@ function isPathLike(query: string) {
 }
 
 /**
- * Browse the local disk for an image to attach to the prompt. Typing filters the open folder;
- * typing a path opens a folder, attaches an image, or completes names inside its parent folder.
+ * Attach something from disk to the chat. Enter on a folder attaches that folder (the AI gets its file
+ * listing and can read inside it); Enter on an image attaches the image. Right arrow opens a folder to
+ * look inside, `..` goes up, and typing a path resolves it directly. Ctrl+A attaches the folder on screen.
  */
-export function DialogImagePicker(props: { start: string; home: string; onPick: (image: PickedImage) => void }) {
+export function DialogImagePicker(props: {
+  start: string
+  home: string
+  onPick: (image: PickedImage) => void
+  onPickFolder: (folder: PickedFolder) => void
+}) {
   const dialog = useDialog()
   const toast = useToast()
   const [dir, setDir] = createSignal(path.resolve(props.start))
-  let select: DialogSelectRef<Entry> | undefined
+  const [failed, setFailed] = createSignal<string>()
+  let select: DialogSelectRef<Row> | undefined
 
-  function toOption(entry: Entry, title = entry.name + (entry.kind === "dir" ? path.sep : "")): DialogSelectOption<Entry> {
+  function toOption(row: Row, title?: string): DialogSelectOption<Row> {
+    const prefix = row.kind === "folder" ? "[folder] " : ""
+    const footer = row.kind === "folder" ? "enter attaches · right opens" : row.kind === "nav" ? "opens folder" : "image"
     return {
-      title,
-      value: entry,
-      footer: entry.kind === "dir" ? "folder" : "image",
+      title: title ?? prefix + row.name,
+      value: row,
+      footer,
     }
   }
 
-  const options = createMemo<DialogSelectOption<Entry>[]>(() => {
+  const options = createMemo<DialogSelectOption<Row>[]>(() => {
     const current = dir()
     const parent = path.dirname(current)
-    const list: DialogSelectOption<Entry>[] = []
-    if (parent !== current) list.push(toOption({ kind: "dir", path: parent, name: ".." }, "../"))
+    const list: DialogSelectOption<Row>[] = [
+      {
+        title: `Attach this folder: ${current}`,
+        value: { kind: "folder", path: current, name: path.basename(current) || current },
+        footer: "enter attaches",
+      },
+    ]
+    if (parent !== current) list.push(toOption({ kind: "nav", path: parent, name: ".." }, "../"))
     for (const entry of listImageEntries(current)) list.push(toOption(entry))
     return list
   })
 
   function open(target: string) {
     setDir(target)
+    setFailed(undefined)
     select?.setFilter("")
   }
 
-  async function pick(file: string) {
+  function attachFolder(folder: string) {
+    const target = path.resolve(folder)
+    const info = statSafe(target)
+    if (!info?.isDirectory()) {
+      setFailed(`Cannot attach ${target}: not a folder`)
+      return
+    }
+    dialog.clear()
+    props.onPickFolder({ path: target, name: path.basename(target) || target })
+  }
+
+  async function pickImage(file: string) {
     try {
       const attachment = await readLocalAttachment(file)
       if (!attachment) {
@@ -107,17 +135,22 @@ export function DialogImagePicker(props: { start: string; home: string; onPick: 
     }
   }
 
-  function search(query: string): DialogSelectOption<Entry>[] {
+  function search(query: string): DialogSelectOption<Row>[] {
     const q = query.trim()
     if (!q) return options()
     if (isPathLike(q)) {
       const resolved = expandPickerPath(q, dir(), props.home)
       const info = statSafe(resolved)
       if (info?.isDirectory()) {
-        return [toOption({ kind: "dir", path: resolved, name: path.basename(resolved) }, `Open ${resolved}`)]
+        const name = path.basename(resolved) || resolved
+        // Enter attaches the folder; the second row looks inside it.
+        return [
+          toOption({ kind: "folder", path: resolved, name }, `Attach folder: ${resolved}`),
+          toOption({ kind: "nav", path: resolved, name: ".." }, `Open folder: ${resolved}`),
+        ]
       }
       if (info?.isFile() && isImageFile(resolved)) {
-        return [toOption({ kind: "image", path: resolved, name: path.basename(resolved) }, `Attach ${resolved}`)]
+        return [toOption({ kind: "image", path: resolved, name: path.basename(resolved) }, `Attach image: ${resolved}`)]
       }
       const parent = path.dirname(resolved)
       const prefix = path.basename(resolved).toLowerCase()
@@ -132,21 +165,43 @@ export function DialogImagePicker(props: { start: string; home: string; onPick: 
     return options().filter((option) => option.value.name.toLowerCase().includes(needle))
   }
 
-  function choose(entry: Entry) {
-    if (entry.kind === "dir") open(entry.path)
-    else void pick(entry.path)
+  function choose(row: Row) {
+    if (row.kind === "nav") open(row.path)
+    else if (row.kind === "folder") attachFolder(row.path)
+    else void pickImage(row.path)
   }
+
+  const highlighted = () => select?.selected?.value
 
   return (
     <DialogSelect
       ref={(value) => (select = value)}
-      title="Attach image"
+      title="Attach to chat"
       searchInTitle
-      titlePlaceholder="Filter images or type a path"
-      description={dir()}
+      titlePlaceholder="Filter, or type a folder path (C:\... or ~)"
+      description={failed() ?? `Folder: ${dir()} · Enter attaches · Right opens a folder · Ctrl+A attaches this folder`}
       options={options()}
       search={search}
       onSelect={(option) => choose(option.value)}
+      bindings={[
+        {
+          bind: "right",
+          title: "Open folder",
+          group: "Attach",
+          enabled: () => highlighted()?.kind !== "image",
+          run: () => {
+            const row = highlighted()
+            if (row && row.kind !== "image") open(row.path)
+          },
+        },
+        {
+          bind: "ctrl+a",
+          title: "Attach this folder",
+          group: "Attach",
+          run: () => attachFolder(dir()),
+        },
+      ]}
+      emptyView={<text>No images or matching folders here</text>}
     />
   )
 }

@@ -17,6 +17,8 @@ function attachmentKind(uri: string) {
   if (uri.startsWith("data:application/pdf;")) return "PDF"
   // A pasted local video stays a file until the prompt is sent.
   if (uri.startsWith("data:video/") || /^file:.*\.(mp4|mov|m4v)$/i.test(uri)) return "Video"
+  // A folder attached from the picker is a `file:` uri the server reads as a directory listing.
+  if (uri.startsWith("file:")) return "Folder"
   return undefined
 }
 

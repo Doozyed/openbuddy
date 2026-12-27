@@ -90,7 +90,7 @@ export const Definitions = {
   "diff.help": keybind("?,shift+?,shift+/", "Show more diff viewer shortcuts"),
 
   "prompt.editor": keybind("<leader>e", "Open external editor"),
-  "prompt.attach": keybind("<leader>v", "Attach an image from disk"),
+  "prompt.attach": keybind("<leader>v", "Attach a folder or image from disk"),
   "theme.switch": keybind("none", "List available themes"),
   "theme.switch_mode": keybind("none", "Switch between light and dark theme mode"),
   "theme.mode.lock": keybind("none", "Lock or unlock theme mode"),

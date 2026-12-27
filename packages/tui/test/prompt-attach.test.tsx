@@ -1,6 +1,7 @@
-import { expect, test } from "bun:test"
+﻿import { expect, test } from "bun:test"
 import { InputRenderable } from "@opentui/core"
 import path from "node:path"
+import { pathToFileURL } from "node:url"
 import { createAppFixture } from "./fixture/app"
 import { tmpdir } from "./fixture/fixture"
 import { agent, model, session } from "./fixture/local"
@@ -23,7 +24,7 @@ test("listImageEntries shows folders first, then images only, sorted by name", a
   await Bun.write(path.join(tmp.path, "notes.txt"), "no")
   await Bun.write(path.join(tmp.path, "folder", "inner.png"), PNG)
   const entries = listImageEntries(tmp.path)
-  expect(entries.map((entry) => `${entry.kind}:${entry.name}`)).toEqual(["dir:folder", "image:a.jpg", "image:b.png"])
+  expect(entries.map((entry) => `${entry.kind}:${entry.name}`)).toEqual(["folder:folder", "image:a.jpg", "image:b.png"])
   expect(listImageEntries(path.join(tmp.path, "missing"))).toEqual([])
 })
 
@@ -53,16 +54,16 @@ test("/attach picks an image by path and sends it with the prompt", async () => 
     await setup.waitForFrame((frame) => frame.includes("Attach Model"))
 
     await setup.mockInput.typeText("/attach")
-    await setup.waitForFrame((frame) => frame.includes("Attach image from disk"))
+    await setup.waitForFrame((frame) => frame.includes("Attach folder or image from disk"))
     setup.mockInput.pressEnter()
 
     await setup.waitForFrame(
-      (frame) => frame.includes("Attach image") && setup.renderer.currentFocusedRenderable instanceof InputRenderable,
+      (frame) => frame.includes("Attach to chat") && setup.renderer.currentFocusedRenderable instanceof InputRenderable,
     )
     await setup.mockInput.typeText(file)
     await setup.renderOnce()
     // Long paths truncate in the row; the start of the resolved path is enough to know the match landed.
-    await setup.waitForFrame((frame) => frame.includes(`Attach ${file.slice(0, 10)}`))
+    await setup.waitForFrame((frame) => frame.includes("Attach image: " + file.slice(0, 10)))
     setup.mockInput.pressEnter()
 
     await setup.waitFor(() => (setup.renderer.currentFocusedEditor?.plainText ?? "").includes("[Image 1]"))
@@ -104,6 +105,58 @@ test("/extensions opens the OpenChamber extensions dialog", async () => {
         setup.renderer.currentFocusedRenderable instanceof InputRenderable,
     )
     await setup.waitForFrame((frame) => frame.includes("OpenChamber extensions"))
+  } finally {
+    await setup[Symbol.asyncDispose]()
+  }
+})
+
+test("/attach attaches a folder as a file: directory attachment", async () => {
+  await using tmp = await tmpdir()
+  const folder = path.join(tmp.path, "project-notes")
+  await Bun.write(path.join(folder, "plan.md"), "# plan")
+  await Bun.write(path.join(folder, "todo.txt"), "x")
+
+  const sessionID = `ses_attach_dir_${crypto.randomUUID()}`
+  const prompted = Promise.withResolvers<any>()
+  const setup = await createAppFixture({
+    args: { sessionID },
+    fetch: async (url, request) => {
+      const location = { directory }
+      if (url.pathname === "/api/agent") return json({ location, data: [agent("build")] })
+      if (url.pathname === "/api/model") return json({ location, data: [model("Folder Model")] })
+      if (url.pathname === `/api/session/${sessionID}`) return json({ data: session(sessionID) })
+      if (url.pathname.endsWith("/message") || url.pathname.endsWith("/inbox")) return json({ data: [], cursor: {} })
+      if (url.pathname.endsWith("/prompt")) {
+        prompted.resolve(await request.json())
+        return json({ data: {} })
+      }
+    },
+  })
+  try {
+    await setup.ready
+    await setup.waitForFrame((frame) => frame.includes("Folder Model"))
+
+    await setup.mockInput.typeText("/attach")
+    await setup.waitForFrame((frame) => frame.includes("Attach folder or image from disk"))
+    setup.mockInput.pressEnter()
+    await setup.waitForFrame(
+      (frame) => frame.includes("Attach to chat") && setup.renderer.currentFocusedRenderable instanceof InputRenderable,
+    )
+    await setup.mockInput.typeText(folder)
+    await setup.renderOnce()
+    // The row truncates a long path; the start is enough to see the folder match landed.
+    await setup.waitForFrame((frame) => frame.includes("Attach folder: " + folder.slice(0, 8)))
+    setup.mockInput.pressEnter()
+
+    await setup.waitFor(() => (setup.renderer.currentFocusedEditor?.plainText ?? "").includes("[Folder 1]"))
+    setup.mockInput.pressEnter()
+
+    const body = await prompted.promise
+    expect(body.files).toHaveLength(1)
+    expect(body.files[0].name).toBe("project-notes")
+    expect(body.files[0].uri).toBe(pathToFileURL(folder).href)
+    expect(body.files[0].path).toBeUndefined()
+    expect(body.text).toContain("[Folder 1]")
   } finally {
     await setup[Symbol.asyncDispose]()
   }

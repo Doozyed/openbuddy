@@ -11,6 +11,7 @@ import {
 } from "@opentui/core"
 import { createEffect, createMemo, onMount, createSignal, onCleanup, on, Show, Switch, Match, For } from "solid-js"
 import path from "path"
+import { pathToFileURL } from "node:url"
 import { useLocal } from "../../context/local"
 import { useTheme, useThemes } from "../../context/theme"
 import { tint } from "../../theme/color"
@@ -595,7 +596,7 @@ export function Prompt(props: PromptProps) {
         },
       },
       {
-        title: "Attach image from disk",
+        title: "Attach folder or image from disk",
         name: "prompt.attach",
         category: "Prompt",
         slash: { name: "attach" },
@@ -614,6 +615,15 @@ export function Prompt(props: PromptProps) {
                     path: image.path,
                   })
                 }
+                input.focus()
+              }}
+              onPickFolder={(folder) => {
+                // The server reads a `file:` directory URI into an "Attached directory" block with its listing.
+                // No local path is kept so drafts and history re-read the folder from the server instead of bytes.
+                pasteAttachment({
+                  filename: folder.name,
+                  uri: pathToFileURL(folder.path).href,
+                })
                 input.focus()
               }}
             />
