@@ -291,7 +291,8 @@ export function Session(props: {
   renderer.prependListener("resize", windowTranscript)
   onCleanup(() => renderer.off("resize", windowTranscript))
   const dimensions = useTerminalDimensions()
-  const thinkingMode = createMemo<ThinkingMode>(() => config.session?.thinking ?? "hide")
+  // OpenBuddy: show model reasoning by default; `session.thinking: "hide"` in cli.json or /thinking turns it off.
+  const thinkingMode = createMemo<ThinkingMode>(() => config.session?.thinking ?? "show")
   const showScrollbar = createMemo(() => config.session?.scrollbar ?? false)
   const markdownMode = createMemo(() => config.session?.markdown ?? "rendered")
   const diffWrapMode = createMemo(() => config.diffs?.wrap ?? "word")
@@ -1468,7 +1469,8 @@ export function Session(props: {
       })(),
       id: "session.toggle.thinking",
       group: "Session",
-      palette: undefined,
+      slash: { name: "thinking" },
+      palette: true as const,
       run: () => {
         void configState
           .update((draft) => {

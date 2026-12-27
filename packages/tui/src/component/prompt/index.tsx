@@ -240,7 +240,8 @@ export function Prompt(props: PromptProps) {
   const keymapCommands = Keymap.useCommands()
   const currentLocation = useLocation()
   const args = useArgs()
-  const config = useConfig().data
+  const configContext = useConfig()
+  const config = configContext.data
   const richMedia = useRichMedia()
   const media = useMedia()
   const cursorStyle = useCursorStyle()
@@ -693,6 +694,21 @@ export function Prompt(props: PromptProps) {
         category: "Prompt",
         slash: { name: "attach-folder" },
         run: () => void openAttach("folder"),
+      },
+      {
+        title: "Show or hide images in chat",
+        name: "prompt.images.toggle",
+        category: "Prompt",
+        slash: { name: "images" },
+        run: () => {
+          const next = !richMedia()
+          void configContext
+            .update((draft) => {
+              draft.experimental = { ...draft.experimental, rich_media: next }
+            })
+            .catch((error) => toast.show({ message: errorMessage(error), variant: "error" }))
+          toast.show({ message: next ? "Images in chat: shown" : "Images in chat: hidden", variant: "info" })
+        },
       },
       {
         title: richMedia() ? "View media attachments" : "View image attachments",
