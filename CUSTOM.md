@@ -15,6 +15,7 @@ It shares config, sessions, plugins and the background service with `opencode`.
 | Feature | How to use |
 | --- | --- |
 | Attach from file explorer | `/attach` or `ctrl+x v` (`prompt.attach`) first asks "Attach pictures or a folder?": **Pictures (one or more)** opens the Windows Explorer multi-select file dialog (png jpg gif webp avif svg pdf), every picked file becomes its own chip; **Folder** opens the Explorer "Select Folder" dialog for one folder (attached as `[Folder N]` directory listing). `/attach-file` and `/attach-folder` jump straight to one dialog. Cancel leaves the prompt alone. Non-Windows, tests or `OPENBUDDY_TUI_PICKER=1` use the in-terminal picker instead. |
+| Inline images in chat | `rich_media` defaults on in OpenBuddy (`config/flag.ts` `resolveRichMedia`): attached pictures show as thumbnails in the composer, user messages show their pictures in the transcript, images returned by tools (read, etc.) show under the tool call, and clicking a tile (or `<leader>i`) opens the media viewer. Terminal support: Kitty/Sixel when available, otherwise colored half-block thumbnails (works in Windows Terminal). Turn off with `OPENCODE_FLAGS=-rich_media` or `experimental.rich_media: false` in `cli.json`; `session.image_preview` / `prompt.image_preview` still gate transcript / composer separately. |
 | Clipboard image paste on Windows | `Ctrl+V` in the prompt. If the host clipboard read misses the bitmap, the TUI asks Windows directly (`GetImage` → PNG) and attaches it. |
 | OpenChamber extensions hub | `/extensions` or `ctrl+x k` (`extensions.list`). Lists every extension OpenChamber has installed (`~/.config/openchamber/extensions.json`) with version, service status (live guest-service pids), contributed commands and whether its bundled OpenCode plugin is loaded in the current server. Enter shows details. |
 | Plugin manager shortcut | `ctrl+x j` (`plugins.list`) now opens the OpenCode plugin manager (TUI + server plugins, toggle, update, errors). |
@@ -60,6 +61,7 @@ Registry plugins (`opencode.json` `plugins`, `cli.json` `plugins`, `.opencode/pl
 | `packages/tui/src/plugin/builtins.ts` | Registers the extensions plugin |
 | `packages/tui/src/component/prompt/index.tsx` | `prompt.attach` command + slash `/attach`, Windows clipboard fallback in `prompt.paste`, image preview row |
 | `packages/tui/src/config/keybind.ts` | Defaults for `prompt.attach`, `extensions.list`, `plugins.list` |
+| `packages/tui/src/config/flag.ts` + `test/rich-media.test.ts` | `resolveRichMedia`: rich media on by default, env/config overrides win |
 | `packages/tui/test/prompt-attach.test.tsx` | Tests for picker helpers, `/attach` end-to-end, `/extensions`, extension loader |
 | `packages/tui/src/session-folders.ts` | New: folder store + pure `moveSession` / `folderFor` helpers |
 | `packages/tui/src/component/dialog-session-folder.tsx` | New: "Move to folder" picker (new / rename / delete / remove) |

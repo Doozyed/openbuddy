@@ -21,11 +21,20 @@ export function flagState(key: ConfigFlag.Key, experimental: Record<string, bool
   })[key]
 }
 
+/**
+ * OpenBuddy shows inline media (attached images in the composer, pictures in the transcript, the viewer) by default on
+ * every channel. An explicit setting still wins: `OPENCODE_FLAGS=-rich_media` or `experimental.rich_media: false`
+ * turns it off, and `true` turns it on.
+ */
+export function resolveRichMedia(state: { readonly enabled: boolean; readonly source: "env" | "config" | "default" }) {
+  return state.source === "default" ? true : state.enabled
+}
+
 /** Reactive accessor for the `rich_media` feature flag. */
 export function useRichMedia() {
   const config = useConfig()
   const app = useTuiApp()
-  return () => flagEnabled("rich_media", config.data.experimental, app.channel)
+  return () => resolveRichMedia(flagState("rich_media", config.data.experimental, app.channel))
 }
 
 /**
