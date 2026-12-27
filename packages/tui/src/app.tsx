@@ -75,6 +75,7 @@ import { DialogDebug } from "./component/dialog-debug"
 import { DialogPair } from "./component/dialog-pair"
 import { DialogHighlights } from "./component/dialog-highlights"
 import { claim } from "./util/highlights"
+import { ensureExtensionPlugins } from "./util/openchamber-extensions"
 import { DialogThemeList } from "./component/dialog-theme-list"
 import { DialogHelp } from "./ui/dialog-help"
 import { DialogAgent } from "./component/dialog-agent"
@@ -781,6 +782,18 @@ function App() {
   // Opens the release highlights once after an update, but only into an idle home screen during startup.
   const storage = useStorage()
   const paths = useTuiPaths()
+  // OpenChamber extensions that bundle an OpenCode plugin (Billion Context) stay wired into opencode.json on every
+  // launch, so they are always loaded in OpenBuddy without pressing ctrl+i first.
+  let extensionPluginsChecked = false
+  createEffect(() => {
+    if (extensionPluginsChecked) return
+    extensionPluginsChecked = true
+    try {
+      ensureExtensionPlugins(paths.home)
+    } catch {
+      // A read-only or unusual config directory must never block startup.
+    }
+  })
   let highlighted = false
   createEffect(() => {
     if (highlighted || !plugins.ready() || client.connection.status() !== "connected") return

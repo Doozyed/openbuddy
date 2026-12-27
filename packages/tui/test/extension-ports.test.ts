@@ -5,6 +5,7 @@ import { tmpdir } from "./fixture/fixture"
 import { parseContainers } from "../src/component/dialog-docker"
 import { cpuShare, isAgentHost, parseProcessList } from "../src/component/dialog-resource-monitor"
 import { addPluginToConfig } from "../src/component/dialog-extensions"
+import { ensureExtensionPlugins } from "../src/util/openchamber-extensions"
 import { openTodoCount, orderTodoRows, todoMark } from "../src/component/dialog-session-todos"
 
 test("docker output parses one container per JSON line, sorted by name", () => {
@@ -51,6 +52,32 @@ test("session todo helpers count open work and order sessions", () => {
   expect(todoMark("completed")).toBe("[x]")
   expect(todoMark("in_progress")).toBe("[>]")
   expect(todoMark("pending")).toBe("[ ]")
+})
+
+test("ensureExtensionPlugins wires every bundled extension plugin into opencode.json once", async () => {
+  await using tmp = await tmpdir()
+  const ext = path.join(tmp.path, ".config", "openchamber", "extensions", "billion-context")
+  const pluginDir = path.join(ext, "opencode-plugin")
+  await Bun.write(
+    path.join(ext, "package.json"),
+    JSON.stringify({
+      name: "billion-context",
+      openchamber: { contributes: { panel: { id: "billion-context", name: "Billion Context" }, opencodePlugin: "opencode-plugin" } },
+    }),
+  )
+  await Bun.write(
+    path.join(tmp.path, ".config", "openchamber", "extensions.json"),
+    JSON.stringify({ paths: [ext] }),
+  )
+  const configFile = path.join(tmp.path, ".config", "opencode", "opencode.json")
+  await Bun.write(configFile, JSON.stringify({ plugins: ["ponytail"] }))
+
+  expect(ensureExtensionPlugins(tmp.path)).toEqual([pluginDir])
+  expect(JSON.parse(readFileSync(configFile, "utf8")).plugins).toEqual(["ponytail", pluginDir.replaceAll("\\", "/")])
+  // Second launch: already wired, nothing added or duplicated.
+  expect(ensureExtensionPlugins(tmp.path)).toEqual([])
+  expect(JSON.parse(readFileSync(configFile, "utf8")).plugins).toHaveLength(2)
+  expect(ensureExtensionPlugins(path.join(tmp.path, "no-openchamber-here"))).toEqual([])
 })
 
 test("addPluginToConfig adds a bundled plugin path once", async () => {

@@ -1,3 +1,5 @@
+import os from "node:os"
+import { ensureExtensionPlugins } from "@opencode/tui/openchamber-extensions"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { Global } from "@opencode/util/global"
 import { Commands } from "../commands"
@@ -43,6 +45,11 @@ export default Runtime.handler(Commands, (input) =>
         })
       process.chdir(requestedDirectory)
     }
+    // Bundled OpenChamber extension plugins (Billion Context) must be in opencode.json before the background server
+    // starts, so even the very first launch loads them.
+    try {
+      ensureExtensionPlugins(os.homedir())
+    } catch {}
     const preflight = UpdatePreflight.make()
     yield* Effect.addFinalizer(() => Effect.promise(() => preflight.close()))
     const serviceStarts = yield* Queue.unbounded<{

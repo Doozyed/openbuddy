@@ -101,3 +101,9 @@ bun run typecheck
 - The Windows clipboard fallback spawns one PowerShell process (~1 s) and only runs when the normal clipboard read returns nothing. Clipboard image goes in as PNG.
 - `packages/tui/test/fixture/fixture.ts` symlinks fail with EPERM on this machine (no Developer Mode), so file-plugin tests (`plugin-keymap.test.tsx`) fail here for environmental reasons.
 - Upstream dev branch moves daily; rebasing this fork means re-applying the table above.
+
+## OpenChamber extensions and Billion Context
+
+- `/extensions` (or `<leader>k`) lists every extension OpenChamber installed (`~/.config/openchamber/extensions.json`): web-only ones open in OpenChamber, `session-todos` / `resource-monitor` / `docker` open native TUI panels, and any extension that bundles an OpenCode plugin (`contributes.opencodePlugin`) shows whether its plugin is loaded (`ctrl+i` installs it manually).
+- Extensions with a bundled OpenCode plugin (Billion Context) are wired into `~/.config/opencode/opencode.json` automatically: the CLI handler calls `ensureExtensionPlugins` before the background server starts (so the first launch already loads it), the TUI calls it again at startup, and it is idempotent. Helpers live in `packages/tui/src/util/openchamber-extensions.ts` (re-exported from `dialog-extensions.tsx`).
+- Windows note: that config file is shared with upstream `opencode`, so the same plugin is also listed for it.
