@@ -62,6 +62,24 @@ function isPathLike(query: string) {
   return path.isAbsolute(query) || query.startsWith("~") || query.includes("/") || query.includes("\\")
 }
 
+export type AttachChoice = "pictures" | "folder"
+
+/** First step of /attach: ask whether one or more pictures (or PDFs) or a folder should be attached. */
+export function DialogAttachChoice(props: { onChoose: (choice: AttachChoice) => void }) {
+  return (
+    <DialogSelect<AttachChoice>
+      title="Attach pictures or a folder?"
+      options={[
+        { title: "Pictures (one or more)", value: "pictures", footer: "png jpg gif webp avif svg pdf" },
+        { title: "Folder", value: "folder", footer: "whole folder, with its file listing" },
+      ]}
+      // The handler swaps this dialog for the next one (or clears it before the Explorer dialog); clearing here
+      // and replacing in the same tick leaves the dialog modal keymap pushed twice and freezes typing afterwards.
+      onSelect={(option) => props.onChoose(option.value)}
+    />
+  )
+}
+
 /**
  * Attach something from disk to the chat. Enter on a folder attaches that folder (the AI gets its file
  * listing and can read inside it); Enter on an image attaches the image. Right arrow opens a folder to

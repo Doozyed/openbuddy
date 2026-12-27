@@ -54,7 +54,14 @@ test("/attach picks an image by path and sends it with the prompt", async () => 
     await setup.waitForFrame((frame) => frame.includes("Attach Model"))
 
     await setup.mockInput.typeText("/attach")
-    await setup.waitForFrame((frame) => frame.includes("Attach folder (file explorer)"))
+    await setup.waitForFrame((frame) => frame.includes("Attach pictures or a folder"))
+    setup.mockInput.pressEnter()
+    await setup.waitForFrame(
+      (frame) => frame.includes("Attach pictures or a folder?") && setup.renderer.currentFocusedRenderable instanceof InputRenderable,
+    )
+    // Second row: Folder. (First row is Pictures.)
+    setup.mockInput.pressArrow("down")
+    await setup.renderOnce()
     setup.mockInput.pressEnter()
 
     await setup.waitForFrame(
@@ -74,6 +81,73 @@ test("/attach picks an image by path and sends it with the prompt", async () => 
     expect(body.files[0].name).toBe("shot.png")
     expect(body.files[0].uri.startsWith("data:image/png;base64,")).toBe(true)
     expect(body.text).toContain("[Image 1]")
+  } finally {
+    await setup[Symbol.asyncDispose]()
+  }
+})
+
+test("/attach asks pictures or folder; Pictures attaches several images in a row", async () => {
+  await using tmp = await tmpdir()
+  const one = path.join(tmp.path, "one.png")
+  const two = path.join(tmp.path, "two.png")
+  await Bun.write(one, PNG)
+  await Bun.write(two, PNG)
+
+  const sessionID = `ses_attach_many_${crypto.randomUUID()}`
+  const prompted = Promise.withResolvers<any>()
+  const setup = await createAppFixture({
+    args: { sessionID },
+    // A direct key for prompt.attach so the second round does not depend on a slash at the start of the prompt.
+    config: { animations: false, keybinds: { "prompt.attach": "f9" } },
+    fetch: async (url, request) => {
+      const location = { directory }
+      if (url.pathname === "/api/agent") return json({ location, data: [agent("build")] })
+      if (url.pathname === "/api/model") return json({ location, data: [model("Pics Model")] })
+      if (url.pathname === `/api/session/${sessionID}`) return json({ data: session(sessionID) })
+      if (url.pathname.endsWith("/message") || url.pathname.endsWith("/inbox")) return json({ data: [], cursor: {} })
+      if (url.pathname.endsWith("/prompt")) {
+        prompted.resolve(await request.json())
+        return json({ data: {} })
+      }
+    },
+  })
+  try {
+    await setup.ready
+    await setup.waitForFrame((frame) => frame.includes("Pics Model"))
+    async function attachImage(file: string, via: "slash" | "key") {
+      if (via === "slash") {
+        await setup.mockInput.typeText("/attach")
+        await setup.waitForFrame((frame) => frame.includes("Attach pictures or a folder"))
+        setup.mockInput.pressEnter()
+      } else {
+        // Slash commands only start an empty prompt, so the second round presses the bound key (f9).
+        // The dialog's focus restore runs on a timer after closing; let it settle before the key.
+        await Bun.sleep(200)
+        setup.mockInput.pressKey("F9")
+      }
+      await setup.waitForFrame(
+        (frame) => frame.includes("Attach pictures or a folder?") && setup.renderer.currentFocusedRenderable instanceof InputRenderable,
+      )
+      // First row: Pictures.
+      setup.mockInput.pressEnter()
+      await setup.waitForFrame(
+        (frame) => frame.includes("Attach to chat") && setup.renderer.currentFocusedRenderable instanceof InputRenderable,
+      )
+      await setup.mockInput.typeText(file)
+      await setup.renderOnce()
+      await setup.waitForFrame((frame) => frame.includes("Attach image: " + file.slice(0, 10)))
+      setup.mockInput.pressEnter()
+    }
+    await attachImage(one, "slash")
+    await attachImage(two, "key")
+    const text = () => setup.renderer.currentFocusedEditor?.plainText ?? ""
+    await setup.waitFor(() => text().includes("[Image 1]") && text().includes("[Image 2]"))
+    setup.mockInput.pressEnter()
+
+    const body = await prompted.promise
+    expect(body.files.map((file: any) => file.name)).toEqual(["one.png", "two.png"])
+    expect(body.text).toContain("[Image 1]")
+    expect(body.text).toContain("[Image 2]")
   } finally {
     await setup[Symbol.asyncDispose]()
   }
@@ -137,7 +211,14 @@ test("/attach attaches a folder as a file: directory attachment", async () => {
     await setup.waitForFrame((frame) => frame.includes("Folder Model"))
 
     await setup.mockInput.typeText("/attach")
-    await setup.waitForFrame((frame) => frame.includes("Attach folder (file explorer)"))
+    await setup.waitForFrame((frame) => frame.includes("Attach pictures or a folder"))
+    setup.mockInput.pressEnter()
+    await setup.waitForFrame(
+      (frame) => frame.includes("Attach pictures or a folder?") && setup.renderer.currentFocusedRenderable instanceof InputRenderable,
+    )
+    // Second row: Folder. (First row is Pictures.)
+    setup.mockInput.pressArrow("down")
+    await setup.renderOnce()
     setup.mockInput.pressEnter()
     await setup.waitForFrame(
       (frame) => frame.includes("Attach to chat") && setup.renderer.currentFocusedRenderable instanceof InputRenderable,

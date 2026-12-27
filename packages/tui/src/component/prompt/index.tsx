@@ -97,8 +97,8 @@ import {
   promptAttachmentLabel,
 } from "../../prompt/attachment"
 import { DialogImagePreview } from "../dialog-image-preview"
-import { DialogImagePicker, type PickedFolder, type PickedImage } from "../dialog-image-picker"
-import { pickNativePath, useNativePicker } from "../../util/native-dialog"
+import { DialogAttachChoice, DialogImagePicker, type PickedFolder, type PickedImage } from "../dialog-image-picker"
+import { pickNativeFiles, pickNativePath, useNativePicker } from "../../util/native-dialog"
 import { useDirectoryRecents } from "../../prompt/directory-recents"
 import { directoryRecentValue } from "../../prompt/directory-completion"
 import { useWorkingDirectoryActions } from "../../ui/working-directory-actions"
@@ -545,34 +545,46 @@ export function Prompt(props: PromptProps) {
   // Native Explorer dialog first on Windows; the letter picker stays for non-Windows and if the dialog cannot start.
   async function openAttach(kind: "folder" | "file") {
     if (!useNativePicker()) return openPickerPanel()
+    dialog.clear()
     const start = currentLocation.current?.directory ?? data.location.default().directory ?? paths.cwd
-    const chosen = await pickNativePath(kind, {
-      start,
-      title: kind === "folder" ? "Attach a folder to the chat" : "Attach an image or PDF to the chat",
-    }).catch((error) => {
+    if (kind === "folder") {
+      const chosen = await pickNativePath("folder", { start, title: "Attach a folder to the chat" }).catch((error) => {
+        toast.show({ title: "File explorer unavailable", message: errorMessage(error), variant: "error" })
+        return null
+      })
+      if (chosen === null) return openPickerPanel()
+      if (!chosen) return
+      attachPickedFolder({ path: chosen, name: path.basename(chosen) || chosen })
+      return
+    }
+    const chosen = await pickNativeFiles({ start, title: "Choose pictures to attach" }).catch((error) => {
       toast.show({ title: "File explorer unavailable", message: errorMessage(error), variant: "error" })
       return null
     })
     if (chosen === null) return openPickerPanel()
-    if (!chosen) return
-    if (kind === "folder") {
-      attachPickedFolder({ path: chosen, name: path.basename(chosen) || chosen })
-      return
-    }
-    try {
-      const attachment = await readLocalAttachment(chosen)
-      if (!attachment) {
-        toast.show({
-          title: "Cannot attach image",
-          message: `${path.basename(chosen)} is unsupported or over 20 MB`,
-          variant: "error",
-        })
-        return
+    // The multi-select dialog returns every picked file; each becomes its own chip.
+    for (const file of chosen) {
+      try {
+        const attachment = await readLocalAttachment(file)
+        if (!attachment) {
+          toast.show({
+            title: "Cannot attach image",
+            message: `${path.basename(file)} is unsupported or over 20 MB`,
+            variant: "error",
+          })
+          continue
+        }
+        attachPickedImage({ path: file, name: path.basename(file), attachment })
+      } catch (error) {
+        toast.show({ title: "Cannot attach image", message: errorMessage(error), variant: "error" })
       }
-      attachPickedImage({ path: chosen, name: path.basename(chosen), attachment })
-    } catch (error) {
-      toast.show({ title: "Cannot attach image", message: errorMessage(error), variant: "error" })
     }
+  }
+
+  function chooseAttachment() {
+    dialog.replace(() => (
+      <DialogAttachChoice onChoose={(choice) => void openAttach(choice === "pictures" ? "file" : "folder")} />
+    ))
   }
 
   const promptCommands = createMemo(() =>
@@ -662,18 +674,25 @@ export function Prompt(props: PromptProps) {
         },
       },
       {
-        title: "Attach folder (file explorer)",
+        title: "Attach pictures or a folder",
         name: "prompt.attach",
         category: "Prompt",
         slash: { name: "attach" },
-        run: () => void openAttach("folder"),
+        run: chooseAttachment,
       },
       {
-        title: "Attach image or PDF (file explorer)",
+        title: "Attach pictures (file explorer)",
         name: "prompt.attach-file",
         category: "Prompt",
         slash: { name: "attach-file" },
         run: () => void openAttach("file"),
+      },
+      {
+        title: "Attach folder (file explorer)",
+        name: "prompt.attach-folder",
+        category: "Prompt",
+        slash: { name: "attach-folder" },
+        run: () => void openAttach("folder"),
       },
       {
         title: richMedia() ? "View media attachments" : "View image attachments",

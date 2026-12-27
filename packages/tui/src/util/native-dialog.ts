@@ -103,21 +103,21 @@ Write-Output $result
 exit 0
 `
 
-// The standard Explorer "Open" file dialog with the same image/PDF filter the inline picker accepts.
+// The standard Explorer "Open" file dialog (multi-select) with the same image/PDF filter the inline picker accepts.
 const FILE_SCRIPT = `
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 if ($env:OPENBUDDY_PICK_SELFTEST -eq '1') { Write-Output 'selftest-ok'; exit 0 }
 $dialog = New-Object System.Windows.Forms.OpenFileDialog
 $dialog.Title = $env:OPENBUDDY_PICK_TITLE
-$dialog.Filter = 'Images and PDFs|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.avif;*.svg;*.pdf'
-$dialog.Multiselect = $false
+$dialog.Filter = 'Pictures and PDFs|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.avif;*.svg;*.pdf'
+$dialog.Multiselect = $true
 if ($env:OPENBUDDY_PICK_START -and (Test-Path -LiteralPath $env:OPENBUDDY_PICK_START)) {
   $dialog.InitialDirectory = $env:OPENBUDDY_PICK_START
 }
 $result = $dialog.ShowDialog()
 if ($result -ne [System.Windows.Forms.DialogResult]::OK) { exit 3 }
-Write-Output $dialog.FileName
+foreach ($file in $dialog.FileNames) { Write-Output $file }
 exit 0
 `
 
@@ -126,31 +126,37 @@ export function useNativePicker(platform = process.platform, env: Record<string,
   return platform === "win32" && env.NODE_ENV !== "test" && env.OPENBUDDY_TUI_PICKER !== "1"
 }
 
-// Exit 3 is a cancelled dialog; exit 0 prints the chosen path on the last stdout line.
+function pickerFailure(code: number, stderr: string, kind: NativePickKind) {
+  const reason = stderr.trim().split(/\r?\n/).pop()
+  return new Error(`${kind} dialog failed${reason ? `: ${reason}` : ` (exit ${code})`}`)
+}
+
+// Exit 3 is a cancelled dialog; exit 0 prints the chosen folder path on the last stdout line.
 export function parsePickerResult(code: number, stdout: string, stderr: string, kind: NativePickKind) {
   if (code === 3) return undefined
-  if (code !== 0) {
-    const reason = stderr.trim().split(/\r?\n/).pop()
-    throw new Error(`${kind} dialog failed${reason ? `: ${reason}` : ` (exit ${code})`}`)
-  }
+  if (code !== 0) throw pickerFailure(code, stderr, kind)
   const line = stdout.trim().split(/\r?\n/).pop()?.trim()
   return line || undefined
 }
 
-/** Opens a native Windows Explorer dialog (folder picker, or file picker for images/PDFs) and resolves to the chosen path. */
-export async function pickNativePath(
-  kind: NativePickKind,
-  options: { start?: string; title?: string } = {},
-): Promise<string | undefined> {
-  const script = kind === "folder" ? FOLDER_SCRIPT : FILE_SCRIPT
+// The multi-select file dialog prints one chosen path per line; exit 3 is a cancel.
+export function parseFilePickerResult(code: number, stdout: string, stderr: string) {
+  if (code === 3) return []
+  if (code !== 0) throw pickerFailure(code, stderr, "file")
+  return stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+}
+
+async function runDialog(script: string, options: { start?: string; title?: string } = {}) {
   const proc = Bun.spawn(["powershell", "-NoProfile", "-STA", "-Command", script], {
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
     env: {
       ...process.env,
-      OPENBUDDY_PICK_TITLE:
-        options.title ?? (kind === "folder" ? "Attach a folder to the chat" : "Attach an image or PDF to the chat"),
+      OPENBUDDY_PICK_TITLE: options.title ?? "",
       // SHCreateItemFromParsingName rejects forward slashes, so hand Windows a native path.
       OPENBUDDY_PICK_START: (options.start ?? "").replaceAll("/", "\\"),
     },
@@ -160,5 +166,29 @@ export async function pickNativePath(
     new Response(proc.stderr).text(),
     proc.exited,
   ])
-  return parsePickerResult(code, stdout, stderr, kind)
+  return { code, stdout, stderr }
+}
+
+/** Opens the native Windows Explorer "Select Folder" dialog and resolves to the chosen path, or undefined when cancelled. */
+export async function pickNativePath(
+  kind: NativePickKind,
+  options: { start?: string; title?: string } = {},
+): Promise<string | undefined> {
+  if (kind !== "folder") {
+    return (await pickNativeFiles(options))[0]
+  }
+  const result = await runDialog(FOLDER_SCRIPT, {
+    start: options.start,
+    title: options.title ?? "Attach a folder to the chat",
+  })
+  return parsePickerResult(result.code, result.stdout, result.stderr, kind)
+}
+
+/** Opens the native Windows Explorer multi-select file dialog for pictures/PDFs and resolves to every chosen path. */
+export async function pickNativeFiles(options: { start?: string; title?: string } = {}): Promise<string[]> {
+  const result = await runDialog(FILE_SCRIPT, {
+    start: options.start,
+    title: options.title ?? "Choose pictures to attach",
+  })
+  return parseFilePickerResult(result.code, result.stdout, result.stderr)
 }
