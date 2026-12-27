@@ -1,11 +1,41 @@
-import { readdirSync, readFileSync } from "node:fs"
+import { readdirSync, readFileSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import type { Plugin } from "@opencode/plugin/tui"
-import { createMemo, createResource } from "solid-js"
+import { createMemo, createResource, createSignal, type JSX } from "solid-js"
 import { DialogAlert } from "../ui/dialog-alert"
 import { useDialog } from "../ui/dialog"
 import { DialogSelect, type DialogSelectOption } from "../ui/dialog-select"
+import { DialogDocker } from "./dialog-docker"
+import { DialogResourceMonitor } from "./dialog-resource-monitor"
+import { DialogSessionTodos } from "./dialog-session-todos"
+
+// OpenChamber extensions that have a terminal-native panel in OpenBuddy, keyed by extension id.
+const panels: Record<string, () => JSX.Element> = {
+  "session-todos": () => <DialogSessionTodos />,
+  "resource-monitor": () => <DialogResourceMonitor />,
+  docker: () => <DialogDocker />,
+}
+
+// Adds a bundled OpenCode plugin directory to the global opencode.json `plugins` list.
+export function addPluginToConfig(home: string, pluginDirectory: string) {
+  const file = path.join(home, ".config", "opencode", "opencode.json")
+  let config: Record<string, unknown>
+  try {
+    config = JSON.parse(readFileSync(file, "utf8"))
+  } catch {
+    return { ok: false as const, error: "opencode.json is missing or not plain JSON" }
+  }
+  if (!config || typeof config !== "object") return { ok: false as const, error: "opencode.json is not an object" }
+  const entry = pluginDirectory.replaceAll("\\", "/")
+  const list: unknown[] = Array.isArray(config.plugins) ? config.plugins : []
+  if (list.some((item) => typeof item === "string" && item.replaceAll("\\", "/").toLowerCase() === entry.toLowerCase())) {
+    return { ok: true as const }
+  }
+  config.plugins = [...list, entry]
+  writeFileSync(file, JSON.stringify(config, null, 2) + "\n")
+  return { ok: true as const }
+}
 
 export type InstalledExtension = {
   id: string
@@ -115,6 +145,7 @@ export function DialogExtensions(props: { context: Plugin.Context }) {
   const dialog = useDialog()
   const home = os.homedir()
   const extensions = createMemo(() => loadInstalledExtensions(home))
+  const [focused, setFocused] = createSignal<InstalledExtension>()
   const [plugins] = createResource(() =>
     props.context.client.plugin
       .list({ location: props.context.location ?? props.context.data.location.default() })
@@ -122,11 +153,25 @@ export function DialogExtensions(props: { context: Plugin.Context }) {
       .catch(() => undefined),
   )
 
+  const pluginInstalled = (extension: InstalledExtension | undefined) =>
+    extension?.pluginDirectory !== undefined && pluginStatus(extension, plugins()) === "loaded"
+
+  function installPlugin(extension: InstalledExtension | undefined) {
+    if (!extension?.pluginDirectory) return
+    const result = addPluginToConfig(home, extension.pluginDirectory)
+    if (!result.ok) {
+      props.context.ui.toast.show({ variant: "error", message: `Cannot add plugin: ${result.error}` })
+      return
+    }
+    props.context.ui.toast.show({ variant: "success", message: `${extension.name}: plugin added to opencode.json, restart OpenBuddy to load it` })
+  }
+
   function footer(extension: InstalledExtension) {
     return [
       extension.version,
       extension.service ? (extension.service.running ? "service running" : "service stopped") : undefined,
       extension.commands.length ? `commands: ${extension.commands.map((name) => `/${name}`).join(" ")}` : undefined,
+      panels[extension.id] ? "enter opens panel" : undefined,
     ]
       .filter(Boolean)
       .join(" · ")
@@ -157,14 +202,17 @@ export function DialogExtensions(props: { context: Plugin.Context }) {
       value: extension,
       description: extension.description,
       footer: footer(extension) || undefined,
-      onSelect: () =>
+      onSelect: () => {
+        const panel = panels[extension.id]
+        if (panel) return dialog.replace(panel)
         dialog.replace(() => (
           <DialogAlert
             title={extension.name}
             message={describe(extension)}
             onConfirm={() => dialog.clear()}
           />
-        )),
+        ))
+      },
     })),
   )
 
@@ -174,6 +222,16 @@ export function DialogExtensions(props: { context: Plugin.Context }) {
       searchInTitle
       titlePlaceholder="Search extensions"
       options={options()}
+      onMove={(option) => setFocused(option.value)}
+      bindings={[
+        {
+          bind: "ctrl+i",
+          title: "Install bundled OpenCode plugin",
+          group: "Extensions",
+          enabled: () => focused()?.pluginDirectory !== undefined && !pluginInstalled(focused()),
+          run: () => installPlugin(focused()),
+        },
+      ]}
       emptyView={<text fg={props.context.theme.text.muted}>No OpenChamber extensions installed</text>}
     />
   )

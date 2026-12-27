@@ -21,6 +21,18 @@ It shares config, sessions, plugins and the background service with `opencode`.
 | OpenBuddy branding | The home wordmark is redrawn as `openbuddy` in the same half-block font (`src/logo.ts`), terminal title is `OpenBuddy` / `OB \| <session>`, crash screen, exit epilogue (`OpenBuddy -s <id>`) and desktop notifications say OpenBuddy. Provider names (OpenCode Console, OpenCode Go) and config paths keep the upstream names. |
 | Session folders | `/sessions` (`ctrl+x l`) → highlight a session → `alt+m` ("folder"). Pick a folder, or `ctrl+e` for a new one. Folders show as groups at the top of the session list; `ctrl+r` renames the highlighted folder, `ctrl+d` deletes it (sessions return to their date groups), "Remove from folder" unfiles the session. Stored in the TUI's own storage (`~/.local/state/opencode/<channel>/tui/session-folders.json`, keyed by session id) — nothing is written to the server. Foldered sessions stay listed even when the list's directory filter or page would hide them. |
 
+### OpenChamber extension ports
+
+`/extensions` (`ctrl+x k`) lists the extensions OpenChamber has installed. Enter opens the terminal-native port when one exists:
+
+| OpenChamber extension | OpenBuddy port |
+| --- | --- |
+| Resource Monitor | Native dialog: live system CPU share, memory used/total, OpenCode/OpenBuddy process count + memory, top 12 processes by memory; samples every 2 s (`component/dialog-resource-monitor.tsx`). |
+| Session Todos | Native dialog: todo lists across the 20 most recent sessions (latest completed `todowrite` per session), grouped by session, open work first; Enter jumps to the session (`component/dialog-session-todos.tsx`). |
+| Docker | Native dialog over the `docker` CLI: container list with state/ports, `ctrl+s` start/stop, `ctrl+r` restart, `ctrl+l` last 30 log lines, `ctrl+d` twice to remove (`component/dialog-docker.tsx`). Shows the daemon error if Docker isn't running. |
+| Billion Context (any extension with a bundled `opencodePlugin`) | `ctrl+i` in the extensions dialog adds the extension's `opencode-plugin` folder to `~/.config/opencode/opencode.json` `plugins`; restart OpenBuddy to load the server plugin. |
+| Design Studio, Excalidraw | Not ported: HTML canvas/live-preview panels with no terminal equivalent. Their details still show in the dialog. |
+
 Registry plugins (`opencode.json` `plugins`, `cli.json` `plugins`, `.opencode/plugins/` discovery) load the same way as upstream, in both the TUI and its own server.
 
 
