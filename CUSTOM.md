@@ -2,7 +2,7 @@
 
 Fork of opencode v2.6.7 (dev branch 2026-12-27) with image upload and extension support added to the terminal UI.
 
-Run it with `OpenBuddy` (shim at `%APPDATA%\npm\OpenBuddy.cmd`, works from cmd and PowerShell), or the built binary directly:
+Run it with `OpenBuddy` (shim at `%APPDATA%\npm\OpenBuddy.cmd`, works from cmd and PowerShell). With no arguments (or TUI arguments/directories) the shim opens a fresh Windows Terminal window titled "OpenBuddy"; non-interactive subcommands and flags (`--version`, `run`, `debug`, `plugin`, ...) run in the current console and pass the exit code through. The CLI's default TUI command also refuses to start without a TTY on stdin and stdout (one plain line, no escape codes). `scripts/verify-launch.cjs` checks all of this under the Electron runtime (PTY render, alt screen, no literal escapes, piped-stdio guard, launcher, console VT registry). Or the built binary directly:
 
 ```
 C:\Users\bbear_admin\source\repos\opencode-custom\packages\cli\dist\cli-windows-x64\bin\opencode.exe
@@ -64,6 +64,8 @@ Registry plugins (`opencode.json` `plugins`, `cli.json` `plugins`, `.opencode/pl
 | `packages/tui/src/component/dialog-session-list.tsx` | Folder groups at top, folder sessions synced by id, `alt+m` "folder" action |
 | `packages/tui/src/config/keybind.ts` | `session.folder` default `alt+m` |
 | `packages/tui/test/session-folders.test.tsx` | Tests for helper logic and the new-folder flow end-to-end (incl. storage file) |
+| `packages/cli/src/commands/handlers/default.ts` | TUI default command refuses to start without a TTY (no escape frames into pipes/non-VT hosts) |
+| `scripts/verify-launch.cjs` | Launch verification suite: PTY render via xterm-headless + node-pty, piped-stdio guard, shim routing, console VT registry |
 
 ## Build
 

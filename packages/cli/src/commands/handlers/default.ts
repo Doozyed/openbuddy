@@ -19,6 +19,14 @@ import { errorMessage } from "../../util/error"
 
 export default Runtime.handler(Commands, (input) =>
   Effect.gen(function* () {
+    // Without a real console on both ends the TUI would paint escape frames into whatever pipe or non-VT host called it.
+    if (!process.stdin.isTTY || !process.stdout.isTTY) {
+      process.stderr.write(
+        'OpenBuddy needs an interactive terminal. Run `OpenBuddy` from Windows Terminal, or `OpenBuddy run "..."` for a one-shot prompt.\n',
+      )
+      process.exitCode = 1
+      return
+    }
     const requestedDirectory = Option.getOrUndefined(input.directory)
     const requestedServer = Option.getOrUndefined(input.server)
     if (requestedDirectory !== undefined) {
